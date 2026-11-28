@@ -86,8 +86,9 @@ type ChartConnectAuthMessage = { name: typeof POST_MESSAGE_NAME } & (
 );
 
 interface ChartConnectPostMessage {
-  data: ChartConnectAuthMessage;
+  data: ChartConnectAuthMessage & { state?: string };
   origin: string;
+  source: MessageEventSource | null;
 }
 
 const BASE_CHART_CONNECT_URI = 'https://connect.trychart.com';
@@ -98,6 +99,20 @@ const DEV_DEFAULT_CHART_REDIRECT_URI = 'http://localhost:4001';
 
 const CHART_CONNECT_IFRAME_ID = 'chart-connect-iframe';
 const CHART_AUTH_MESSAGE_NAME = 'chart-auth-message';
+
+/** Random value sent as `state` when the integrator does not provide one */
+const generateState = (): string => {
+  const bytes = new Uint8Array(16);
+  window.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => `0${byte.toString(16)}`.slice(-2)).join('');
+};
+
+type ConnectSession = {
+  /** The `state` sent to Chart Connect for this session */
+  state: string;
+  /** The `state` the integrator passed in, returned in `onSuccess` */
+  integratorState?: string;
+};
 
 const constructAuthUrl = ({
   clientId,
@@ -158,6 +173,7 @@ let isUseChartConnectInitialized = false;
 export const useChartConnect = (options: Partial<ConnectOptions>): { open: OpenFn } => {
   if (!options.clientId) throw new Error('must specify clientId in options for useChartConnect');
   const isHookMounted = useRef(false);
+  const sessionRef = useRef<ConnectSession | null>(null);
 
   useEffect(() => {
     if (!isHookMounted.current) {
@@ -186,8 +202,11 @@ export const useChartConnect = (options: Partial<ConnectOptions>): { open: OpenF
     };
 
     if (!document.getElementById(CHART_CONNECT_IFRAME_ID)) {
+      const state = openOptions.state || generateState();
+      sessionRef.current = { state, integratorState: openOptions.state || undefined };
+
       const iframe = document.createElement('iframe');
-      iframe.src = constructAuthUrl(openOptions);
+      iframe.src = constructAuthUrl({ ...openOptions, state });
       iframe.frameBorder = '0'; // Probably not needed as style.border = none does the job.
       iframe.id = CHART_CONNECT_IFRAME_ID;
       iframe.style.position = 'fixed';
@@ -205,6 +224,7 @@ export const useChartConnect = (options: Partial<ConnectOptions>): { open: OpenF
   };
 
   const close = () => {
+    sessionRef.current = null;
     const frameToRemove = document.getElementById(CHART_CONNECT_IFRAME_ID);
     if (frameToRemove) {
       frameToRemove.parentNode?.removeChild(frameToRemove);
@@ -222,7 +242,16 @@ export const useChartConnect = (options: Partial<ConnectOptions>): { open: OpenF
 
       if (!event.data) return;
       if (event.data.name !== CHART_AUTH_MESSAGE_NAME) return;
-      if (!event.origin.startsWith(CONNECT_URI)) return;
+      if (event.origin !== CONNECT_URI) return;
+
+      // Only accept messages from the Chart Connect iframe of the open session
+      const session = sessionRef.current;
+      if (!session) return;
+      const iframe = document.getElementById(CHART_CONNECT_IFRAME_ID) as HTMLIFrameElement | null;
+      if (!iframe || event.source !== iframe.contentWindow) return;
+      // Chart Connect echoes `state` back. Messages without it are still accepted
+      // for compatibility; a mismatching `state` is always rejected.
+      if (event.data.state !== undefined && event.data.state !== session.state) return;
 
       close();
 
@@ -239,7 +268,7 @@ export const useChartConnect = (options: Partial<ConnectOptions>): { open: OpenF
           console.log('chart-react success');
           combinedOptions.onSuccess({
             code: event.data.code,
-            state: event.data.state,
+            state: session.integratorState,
           });
           break;
         default: {

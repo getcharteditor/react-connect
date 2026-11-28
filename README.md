@@ -29,6 +29,7 @@ const App = () => {
     // providers: ['irs', 'ssa'], // optional; if provided, will set the providers to the specified providers override the master 
     // overlay: `rgba(199,201,199,0.5)` // optional; if provided, will set the overlay to the specified overlay CSS attribute
     // metadata: { userId: '123', source: 'web' }, // optional; any JSON object that will be passed as a stringified query parameter
+    // state: '<opaque-value>', // optional; returned in onSuccess. A random value is used for each session when omitted
 
     onSuccess,
     onError,
