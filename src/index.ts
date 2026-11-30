@@ -124,7 +124,6 @@ const constructAuthUrl = ({
   if (metadata) {
     try {
       const metadataString = JSON.stringify(metadata);
-      console.debug('[Chart Connect] Serializing metadata:', metadata, '→', metadataString);
       authUrl.searchParams.append('metadata', metadataString);
     } catch (error) {
       console.error('[Chart Connect] Failed to serialize metadata:', error);
@@ -214,7 +213,6 @@ export const useChartConnect = (options: Partial<ConnectOptions>): { open: OpenF
 
   useEffect(() => {
     function handleChartAuth(event: ChartConnectPostMessage) {
-      console.log('handleChartAuth', event);
       const canUseChartDevMode =
         combinedOptions.chartDevMode && window.location.hostname === 'localhost';
 
